@@ -28,6 +28,9 @@ class FieldBase(ABC):
         self._status = FieldStatus.EMPTY
         # Alanı dekar cinsinden döndürür
     @property
+    def field_id(self):
+        return self._field_id
+    @property
     def area_decare(self):
         return self._area_decare
 

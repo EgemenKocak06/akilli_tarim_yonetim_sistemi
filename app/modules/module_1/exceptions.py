@@ -15,3 +15,14 @@ class InvalidFieldDataError(FieldError):
 
 class InvalidStatusTransitionError(FieldError):
     pass
+
+
+
+# Aynı kimlikle ikinci parsel eklenince oluşan hata
+class DuplicateFieldError(FieldError):
+    pass
+
+
+# İstenen parsel bulunamayınca oluşan hata
+class FieldNotFoundError(FieldError):
+    pass
