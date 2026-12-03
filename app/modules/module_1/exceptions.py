@@ -11,3 +11,7 @@ class InvalidAreaError(FieldError):
 # Eksik veya hatalı parsel verisi hatası
 class InvalidFieldDataError(FieldError):
     pass
+
+
+class InvalidStatusTransitionError(FieldError):
+    pass

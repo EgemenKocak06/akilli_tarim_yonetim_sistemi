@@ -1,4 +1,4 @@
-from .exceptions import InvalidAreaError,InvalidFieldDataError
+from .exceptions import InvalidAreaError,InvalidFieldDataError,InvalidStatusTransitionError
 from abc import ABC, abstractmethod
 from enum import Enum
 
@@ -6,11 +6,18 @@ from enum import Enum
 class FieldStatus(Enum):
     EMPTY = "empty"
     PLANTED = "planted"
-    GROWİNG = "growing"
+    GROWING = "growing"
     HARVEST_READY = "harvest_ready"
 
 #tüm parsel türlerinin ortak soyut taban sınıfı
 class FieldBase(ABC):
+        # Her durumdan sonra gelmesi gereken durum
+    _ALLOWED_TRANSITIONS = {
+        FieldStatus.EMPTY: FieldStatus.PLANTED,
+        FieldStatus.PLANTED: FieldStatus.GROWING,
+        FieldStatus.GROWING: FieldStatus.HARVEST_READY,
+        FieldStatus.HARVEST_READY: FieldStatus.EMPTY,
+    }
     #Parseli Oluşturur
     def __init__(self,field_id,name,area_decare,soil_type):
         self._field_id = self.validate_text(field_id,"field_id")
@@ -49,6 +56,40 @@ class FieldBase(ABC):
     @soil_type.setter
     def soil_type(self, value):
         self._soil_type = self.validate_text(value, "soil_type").lower()
+        # Ekili ürün adını döndürür
+    @property
+    def crop_name(self):
+        return self._crop_name
+
+    # Parsel durumunu döndürür
+    @property
+    def status(self):
+        return self._status
+
+    # Durumu sırayla ilerleterek değiştirir
+    def change_status(self, new_status):
+        if self._ALLOWED_TRANSITIONS[self._status] is not new_status:
+            raise InvalidStatusTransitionError(f"{self._status.value} -> {new_status.value} geçişi geçersiz")
+        self._status = new_status
+
+    # Boş parsele ürün eker
+    def plant(self, crop_name):
+        crop = self.validate_text(crop_name, "crop_name")
+        self.change_status(FieldStatus.PLANTED)
+        self._crop_name = crop
+
+    # Ekili parseli büyüme aşamasına alır
+    def mark_growing(self):
+        self.change_status(FieldStatus.GROWING)
+
+    # Büyüyen parseli hasada hazır yapar
+    def mark_harvest_ready(self):
+        self.change_status(FieldStatus.HARVEST_READY)
+
+    # Hasattan sonra parseli boşaltır
+    def clear(self):
+        self.change_status(FieldStatus.EMPTY)
+        self._crop_name = None
 
     # Metni doğrular ve kenar boşluklarını temizler
     @staticmethod
@@ -56,8 +97,23 @@ class FieldBase(ABC):
         if not isinstance(value, str) or not value.strip():
             raise InvalidFieldDataError(f"{label} boş olmayan bir metin olmalıdır")
         return value.strip()
+        # Değerin pozitif sayı olduğunu doğrular ve float döndürür
+    @staticmethod
+    def validate_positive(value, label):
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
+            raise InvalidFieldDataError(f"{label} pozitif bir sayı olmalıdır")
+        return float(value)
 
     #Parseli tek satırda tanımlar
     @abstractmethod
     def describe(self):
+        pass
+        # Parsel türünün adını verir
+    @abstractmethod
+    def get_field_type(self):
+        pass
+
+    # Tahmini verimi kg olarak hesaplar
+    @abstractmethod
+    def estimate_yield_kg(self):
         pass
