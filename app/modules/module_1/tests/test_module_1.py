@@ -1,0 +1,308 @@
+import unittest
+
+from app.modules.module_1.base import FieldBase, FieldStatus
+from app.modules.module_1.exceptions import DuplicateFieldError, FieldNotFoundError, InvalidAreaError, InvalidFieldDataError, InvalidStatusTransitionError
+from app.modules.module_1.implementations import FieldService, GrainField, OrchardField, VegetableField
+from app.modules.module_1.repository import FieldRepository
+
+
+# Testlerde ortak örnek parselleri hazırlayan taban sınıf
+class FieldTestCase(unittest.TestCase):
+    # Her testten önce örnek parseller hazırlanır
+    def setUp(self):
+        self.grain = GrainField("F1", "Kuzey Tarla", 40, "Killi", "Buğday", 350)
+        self.vegetable = VegetableField("F2", "Sera Yanı", 8, "Kumlu", 3, 2500)
+        self.orchard = OrchardField("F3", "Elma Bahçesi", 20, "Tınlı", 400, 45)
+
+
+# Parsel oluşturma ve alan doğrulama testleri
+class TestFieldCreation(FieldTestCase):
+    # Tahıl parseli doğru alanlarla oluşur
+    def test_grain_field_is_created(self):
+        self.assertEqual(self.grain.field_id, "F1")
+        self.assertEqual(self.grain.area_decare, 40.0)
+        self.assertEqual(self.grain.soil_type, "killi")
+        self.assertEqual(self.grain.status, FieldStatus.EMPTY)
+        self.assertIsNone(self.grain.crop_name)
+
+    # Üç parsel türü de soyut sınıftan türer
+    def test_all_types_inherit_from_base(self):
+        for field in (self.grain, self.vegetable, self.orchard):
+            self.assertIsInstance(field, FieldBase)
+
+    # Soyut sınıftan doğrudan parsel üretilemez
+    def test_base_class_cannot_be_created(self):
+        with self.assertRaises(TypeError):
+            FieldBase("F9", "x", 1, "kum")
+
+    # Sıfır alan reddedilir
+    def test_zero_area_is_rejected(self):
+        with self.assertRaises(InvalidAreaError):
+            GrainField("F4", "x", 0, "kum", "Arpa", 100)
+
+    # Negatif alan reddedilir
+    def test_negative_area_is_rejected(self):
+        with self.assertRaises(InvalidAreaError):
+            self.grain.area_decare = -5
+
+    # Sayı olmayan alan reddedilir
+    def test_non_numeric_area_is_rejected(self):
+        with self.assertRaises(InvalidAreaError):
+            self.grain.area_decare = "çok"
+
+    # Boş ad reddedilir
+    def test_empty_name_is_rejected(self):
+        with self.assertRaises(InvalidFieldDataError):
+            self.grain.name = "   "
+
+    # Geçerli alan güncellenebilir
+    def test_valid_area_can_be_updated(self):
+        self.grain.area_decare = 55
+        self.assertEqual(self.grain.area_decare, 55.0)
+
+    # Parsel kimliği değiştirilemez
+    def test_field_id_is_read_only(self):
+        with self.assertRaises(AttributeError):
+            self.grain.field_id = "X"
+
+
+# Durum geçişi testleri
+class TestStatusTransitions(FieldTestCase):
+    # Parsel tam döngüyü sırayla tamamlar
+    def test_full_cycle(self):
+        self.grain.plant("Buğday")
+        self.assertEqual(self.grain.status, FieldStatus.PLANTED)
+        self.grain.mark_growing()
+        self.grain.mark_harvest_ready()
+        self.grain.clear()
+        self.assertEqual(self.grain.status, FieldStatus.EMPTY)
+        self.assertIsNone(self.grain.crop_name)
+
+    # Boş parsel doğrudan büyümeye geçemez
+    def test_empty_cannot_grow(self):
+        with self.assertRaises(InvalidStatusTransitionError):
+            self.grain.mark_growing()
+
+    # Dolu parsele ikinci kez ürün ekilemez
+    def test_cannot_plant_twice(self):
+        self.grain.plant("Buğday")
+        with self.assertRaises(InvalidStatusTransitionError):
+            self.grain.plant("Arpa")
+
+    # Geçersiz ürün adında durum bozulmaz
+    def test_invalid_crop_keeps_status(self):
+        with self.assertRaises(InvalidFieldDataError):
+            self.grain.plant("")
+        self.assertEqual(self.grain.status, FieldStatus.EMPTY)
+
+    # Hasada hazır parsel geri dönemez
+    def test_cannot_go_backwards(self):
+        self.grain.plant("Buğday")
+        self.grain.mark_growing()
+        self.grain.mark_harvest_ready()
+        with self.assertRaises(InvalidStatusTransitionError):
+            self.grain.mark_growing()
+
+
+# Çok biçimlilik testleri
+class TestPolymorphism(FieldTestCase):
+    # Her tür kendi verim hesabını yapar
+    def test_yield_differs_by_type(self):
+        self.assertEqual(self.grain.estimate_yield_kg(), 14000.0)
+        self.assertEqual(self.vegetable.estimate_yield_kg(), 20000.0)
+        self.assertEqual(self.orchard.estimate_yield_kg(), 18000.0)
+
+    # Her tür kendi tanımını verir
+    def test_describe_differs_by_type(self):
+        self.assertIn("[Tahıl]", self.grain.describe())
+        self.assertIn("[Sebze]", self.vegetable.describe())
+        self.assertIn("[Bahçe]", self.orchard.describe())
+
+
+# Alt sınıflara özgü özellik testleri
+class TestSubclasses(FieldTestCase):
+    # Her tür kendi tür adını döndürür
+    def test_field_type_names(self):
+        self.assertEqual(self.grain.get_field_type(), "grain")
+        self.assertEqual(self.vegetable.get_field_type(), "vegetable")
+        self.assertEqual(self.orchard.get_field_type(), "orchard")
+
+    # Negatif dekar verimi reddedilir
+    def test_grain_rejects_negative_yield(self):
+        with self.assertRaises(InvalidFieldDataError):
+            self.grain.yield_per_decare_kg = -1
+
+    # Geçersiz sulama sıklığı reddedilir
+    def test_vegetable_rejects_bad_frequency(self):
+        with self.assertRaises(InvalidFieldDataError):
+            VegetableField("F5", "x", 5, "kum", 0, 100)
+        with self.assertRaises(InvalidFieldDataError):
+            self.vegetable.irrigation_frequency_days = 2.5
+
+    # Haftalık sulama sayısı doğru hesaplanır
+    def test_weekly_watering_count(self):
+        self.assertEqual(self.vegetable.weekly_watering_count(), 2.33)
+
+    # Geçersiz ağaç sayısı reddedilir
+    def test_orchard_rejects_bad_tree_count(self):
+        with self.assertRaises(InvalidFieldDataError):
+            OrchardField("F6", "x", 5, "kum", 0, 45)
+        with self.assertRaises(InvalidFieldDataError):
+            self.orchard.tree_count = True
+
+    # Dekara düşen ağaç sayısı doğru hesaplanır
+    def test_trees_per_decare(self):
+        self.assertEqual(self.orchard.trees_per_decare(), 20.0)
+
+
+# Repository testleri
+class TestFieldRepository(FieldTestCase):
+    # Her testten önce üç parselli bir depo hazırlanır
+    def setUp(self):
+        super().setUp()
+        self.repo = FieldRepository()
+        for field in (self.grain, self.vegetable, self.orchard):
+            self.repo.add(field)
+
+    # Eklenen parseller sayılır ve listelenir
+    def test_add_and_list(self):
+        self.assertEqual(len(self.repo), 3)
+        self.assertEqual(len(self.repo.list_all()), 3)
+
+    # Aynı kimlikle ikinci parsel reddedilir
+    def test_duplicate_id_is_rejected(self):
+        with self.assertRaises(DuplicateFieldError):
+            self.repo.add(GrainField("F1", "x", 5, "kum", "Arpa", 100))
+
+    # Parsel olmayan nesne reddedilir
+    def test_non_field_is_rejected(self):
+        with self.assertRaises(InvalidFieldDataError):
+            self.repo.add("F9")
+
+    # Kimliğe göre parsel bulunur
+    def test_find_by_id(self):
+        self.assertIs(self.repo.find_by_id("F2"), self.vegetable)
+
+    # Olmayan kimlik hata verir
+    def test_find_missing_raises(self):
+        with self.assertRaises(FieldNotFoundError):
+            self.repo.find_by_id("YOK")
+
+    # Silinen parsel depodan çıkar
+    def test_remove(self):
+        removed = self.repo.remove("F1")
+        self.assertIs(removed, self.grain)
+        self.assertEqual(len(self.repo), 2)
+        with self.assertRaises(FieldNotFoundError):
+            self.repo.find_by_id("F1")
+
+    # Olmayan parseli silmek hata verir
+    def test_remove_missing_raises(self):
+        with self.assertRaises(FieldNotFoundError):
+            self.repo.remove("YOK")
+
+    # Duruma göre süzme çalışır
+    def test_filter_by_status(self):
+        self.grain.plant("Buğday")
+        self.assertEqual(self.repo.filter_by_status(FieldStatus.PLANTED), [self.grain])
+        self.assertEqual(len(self.repo.filter_by_status(FieldStatus.EMPTY)), 2)
+
+    # Toprak türüne göre süzme büyük küçük harften etkilenmez
+    def test_filter_by_soil_type(self):
+        self.assertEqual(self.repo.filter_by_soil_type("KILLI"), [self.grain])
+        self.assertEqual(self.repo.filter_by_soil_type("kumlu"), [self.vegetable])
+
+    # Boş toprak türü hata verir
+    def test_filter_by_empty_soil_type_raises(self):
+        with self.assertRaises(InvalidFieldDataError):
+            self.repo.filter_by_soil_type("")
+
+    # Ürün adına göre süzme çalışır
+    def test_filter_by_crop(self):
+        self.orchard.plant("Elma")
+        self.assertEqual(self.repo.filter_by_crop("elma"), [self.orchard])
+        self.assertEqual(self.repo.filter_by_crop("buğday"), [])
+
+
+# Servis testleri
+class TestFieldService(FieldTestCase):
+    # Her testten önce üç parselli bir servis hazırlanır
+    def setUp(self):
+        super().setUp()
+        self.service = FieldService.from_fields([self.grain, self.vegetable, self.orchard])
+
+    # Boş servis sınıf metoduyla üretilir
+    def test_create_empty(self):
+        service = FieldService.create_empty()
+        self.assertEqual(service.total_planted_area(), 0)
+
+    # Parsel listesinden servis üretilir
+    def test_from_fields(self):
+        self.assertEqual(len(self.service.list_by_crop("buğday")), 0)
+        self.assertIs(self.service.plant_crop("F1", "Buğday"), self.grain)
+
+    # Geçersiz depo reddedilir
+    def test_invalid_repository_is_rejected(self):
+        with self.assertRaises(InvalidFieldDataError):
+            FieldService("depo")
+
+    # Parsele ürün ekilir
+    def test_plant_crop(self):
+        self.service.plant_crop("F1", "Buğday")
+        self.assertEqual(self.grain.status, FieldStatus.PLANTED)
+        self.assertEqual(self.grain.crop_name, "Buğday")
+
+    # Olmayan parsele ürün ekilemez
+    def test_plant_unknown_field(self):
+        with self.assertRaises(FieldNotFoundError):
+            self.service.plant_crop("YOK", "Buğday")
+
+    # Ekilmeden önce toplam ekili alan sıfırdır
+    def test_area_ignores_empty_fields(self):
+        self.assertEqual(self.service.total_planted_area(), 0)
+
+    # Toplam ekili alan yalnızca ekili parselleri sayar
+    def test_total_planted_area(self):
+        self.service.plant_crop("F1", "Buğday")
+        self.service.plant_crop("F3", "Elma")
+        self.assertEqual(self.service.total_planted_area(), 60.0)
+
+    # Toplam tahmini verim yalnızca ekili parselleri sayar
+    def test_total_estimated_yield(self):
+        self.service.plant_crop("F1", "Buğday")
+        self.service.plant_crop("F3", "Elma")
+        self.assertEqual(self.service.total_estimated_yield_kg(), 32000.0)
+
+    # Durum güncellemeleri döngüyü tamamlar
+    def test_update_status_cycle(self):
+        self.service.plant_crop("F1", "Buğday")
+        self.service.update_status("F1", FieldStatus.GROWING)
+        self.service.update_status("F1", FieldStatus.HARVEST_READY)
+        self.assertEqual(self.service.list_harvest_ready(), [self.grain])
+        self.service.update_status("F1", FieldStatus.EMPTY)
+        self.assertEqual(self.grain.status, FieldStatus.EMPTY)
+        self.assertIsNone(self.grain.crop_name)
+
+    # Ekili duruma update_status ile geçilemez
+    def test_update_status_rejects_planted(self):
+        with self.assertRaises(InvalidFieldDataError):
+            self.service.update_status("F1", FieldStatus.PLANTED)
+
+    # Durum enum değilse reddedilir
+    def test_update_status_rejects_non_enum(self):
+        with self.assertRaises(InvalidFieldDataError):
+            self.service.update_status("F1", "growing")
+
+    # Geçersiz geçiş hata verir
+    def test_update_status_invalid_transition(self):
+        with self.assertRaises(InvalidStatusTransitionError):
+            self.service.update_status("F2", FieldStatus.GROWING)
+
+    # Ürüne göre listeleme çalışır
+    def test_list_by_crop(self):
+        self.service.plant_crop("F1", "Buğday")
+        self.assertEqual(self.service.list_by_crop("buğday"), [self.grain])
+
+
+if __name__ == "__main__":
+    unittest.main()
