@@ -1,0 +1,55 @@
+from .base import FieldStatus
+from .exceptions import FieldError
+from .implementations import FieldService, GrainField, OrchardField, VegetableField
+
+
+# Demoda kullanılacak örnek parselleri üretir
+def build_fields():
+    return [
+        GrainField("F1", "Kuzey Tarla", 40, "Killi", "Buğday", 350),
+        VegetableField("F2", "Sera Yanı", 8, "Kumlu", 3, 2500),
+        OrchardField("F3", "Elma Bahçesi", 20, "Tınlı", 400, 45),
+    ]
+
+
+# Bölüm başlığı yazdırır
+def print_title(text):
+    print(f"\n=== {text} ===")
+
+
+# Verilen işlemi dener ve beklenen hatayı yazdırır
+def attempt(label, action, *args):
+    try:
+        action(*args)
+    except FieldError as error:
+        print(f"{label}: {type(error).__name__} - {error}")
+
+
+# Parsel modülünün demo senaryosunu çalıştırır
+def run_demo():
+    fields = build_fields()
+    service = FieldService.from_fields(fields)
+    print_title("Parseller (aynı metot, farklı sonuç)")
+    for field in fields:
+        print(field.describe(), "->", field.estimate_yield_kg(), "kg")
+    print_title("Ürün ekme")
+    service.plant_crop("F1", "Buğday")
+    service.plant_crop("F3", "Elma")
+    print("Toplam ekili alan:", service.total_planted_area(), "dekar")
+    print("Tahmini toplam verim:", service.total_estimated_yield_kg(), "kg")
+    print_title("Durum ilerletme")
+    service.update_status("F1", FieldStatus.GROWING)
+    service.update_status("F1", FieldStatus.HARVEST_READY)
+    print("Hasada hazır:", [field.name for field in service.list_harvest_ready()])
+    print_title("Hasattan sonra parsel boşalır")
+    service.update_status("F1", FieldStatus.EMPTY)
+    print(fields[0].status.value, fields[0].crop_name)
+    print_title("Hata yönetimi (program çökmez)")
+    attempt("Boş parseli büyütme", service.update_status, "F2", FieldStatus.GROWING)
+    attempt("Olmayan parsele ekim", service.plant_crop, "YOK", "Arpa")
+    attempt("Negatif alanlı parsel", GrainField, "F9", "x", -3, "kum", "Arpa", 100)
+    attempt("Aynı kimlikle parsel", service.add_field, GrainField("F1", "y", 5, "kum", "Arpa", 100))
+
+
+if __name__ == "__main__":
+    run_demo()
