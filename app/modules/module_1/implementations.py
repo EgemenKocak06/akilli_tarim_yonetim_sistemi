@@ -1,6 +1,6 @@
-from .base import FieldBase
-from .base import FieldBase
+from .base import FieldBase, FieldStatus
 from .exceptions import InvalidFieldDataError
+from .repository import FieldRepository
 
 
 # Tahıl tarlalarını temsil eden parsel türü
@@ -136,3 +136,65 @@ class OrchardField(FieldBase):
     # Dekara düşen ağaç sayısını hesaplar
     def trees_per_decare(self):
         return round(self._tree_count / self.area_decare, 2)
+
+
+# Parsel iş kurallarını yöneten servis sınıfı
+class FieldService:
+    # Servisi verilen depoyla oluşturur
+    def __init__(self, repository):
+        if not isinstance(repository, FieldRepository):
+            raise InvalidFieldDataError("Servis için geçerli bir depo gerekir")
+        self._repository = repository
+
+    # Boş bir depoyla yeni servis üretir
+    @classmethod
+    def create_empty(cls):
+        return cls(FieldRepository())
+
+    # Parsel listesinden dolu bir servis üretir
+    @classmethod
+    def from_fields(cls, fields):
+        service = cls.create_empty()
+        for field in fields:
+            service.add_field(field)
+        return service
+
+    # Yeni parsel ekler
+    def add_field(self, field):
+        self._repository.add(field)
+        return field
+
+    # Parsele ürün eker
+    def plant_crop(self, field_id, crop_name):
+        field = self._repository.find_by_id(field_id)
+        field.plant(crop_name)
+        return field
+
+    # Parsel durumunu kurallara uyarak günceller
+    def update_status(self, field_id, new_status):
+        if not isinstance(new_status, FieldStatus):
+            raise InvalidFieldDataError("Durum FieldStatus türünde olmalıdır")
+        if new_status is FieldStatus.PLANTED:
+            raise InvalidFieldDataError("Ekili duruma geçmek için plant_crop kullanılmalıdır")
+        field = self._repository.find_by_id(field_id)
+        if new_status is FieldStatus.EMPTY:
+            field.clear()
+        else:
+            field.change_status(new_status)
+        return field
+
+    # Ürün adına göre parselleri listeler
+    def list_by_crop(self, crop_name):
+        return self._repository.filter_by_crop(crop_name)
+
+    # Hasada hazır parselleri listeler
+    def list_harvest_ready(self):
+        return self._repository.filter_by_status(FieldStatus.HARVEST_READY)
+
+    # Ekili parsellerin toplam alanını hesaplar
+    def total_planted_area(self):
+        return sum(field.area_decare for field in self._repository.list_all() if field.status is not FieldStatus.EMPTY)
+
+    # Ekili parsellerin tahmini toplam verimini hesaplar
+    def total_estimated_yield_kg(self):
+        return sum(field.estimate_yield_kg() for field in self._repository.list_all() if field.status is not FieldStatus.EMPTY)
