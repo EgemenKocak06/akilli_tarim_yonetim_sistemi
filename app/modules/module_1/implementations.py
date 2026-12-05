@@ -227,9 +227,11 @@ class FieldService:
         return field
 
     # Parsele ürün eker
+    
     def plant_crop(self, field_id, crop_name):
         field = self._repository.find_by_id(field_id)
         field.plant(crop_name)
+        self._repository.save()
         return field
 
     # Parsel durumunu kurallara uyarak günceller
@@ -243,6 +245,7 @@ class FieldService:
             field.clear()
         else:
             field.change_status(new_status)
+        self._repository.save()
         return field
 
     # Ürün adına göre parselleri listeler

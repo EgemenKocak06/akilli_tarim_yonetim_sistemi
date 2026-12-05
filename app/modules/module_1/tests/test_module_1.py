@@ -1,8 +1,12 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from app.modules.module_1.base import FieldBase, FieldStatus
 from app.modules.module_1.exceptions import DuplicateFieldError, FieldNotFoundError, InvalidAreaError, InvalidFieldDataError, InvalidStatusTransitionError
 from app.modules.module_1.implementations import FieldService, GrainField, GreenhouseField, OrchardField, VegetableField
+from app.modules.module_1.json_repository import JsonFieldRepository
 from app.modules.module_1.repository import FieldRepository
 
 
@@ -378,6 +382,83 @@ class TestSerialization(FieldTestCase):
         data["crop_name"] = "Buğday"
         with self.assertRaises(InvalidFieldDataError):
             GrainField.from_dict(data)
+# JSON dosyasına kaydeden repository testleri
+class TestJsonFieldRepository(FieldTestCase):
+    # Her testten önce geçici bir kayıt dosyası yolu hazırlanır
+    def setUp(self):
+        super().setUp()
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = Path(self.directory.name) / "fields.json"
+
+    # Dosya yoksa depo boş açılır ve dosya oluşmaz
+    def test_missing_file_gives_empty_repository(self):
+        repo = JsonFieldRepository(self.path)
+        self.assertEqual(len(repo), 0)
+        self.assertFalse(self.path.exists())
+
+    # Parsel eklenince dosya oluşur ve kayıt yazılır
+    def test_add_creates_file(self):
+        repo = JsonFieldRepository(self.path)
+        repo.add(self.grain)
+        records = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["field_id"], "F1")
+
+    # Kaydedilen parseller yeniden açılınca geri gelir
+    def test_data_survives_reload(self):
+        repo = JsonFieldRepository(self.path)
+        repo.add(self.grain)
+        repo.add(self.orchard)
+        self.grain.plant("Buğday")
+        repo.save()
+        reloaded = JsonFieldRepository(self.path)
+        self.assertEqual(len(reloaded), 2)
+        self.assertEqual(reloaded.find_by_id("F1").status, FieldStatus.PLANTED)
+        self.assertIsInstance(reloaded.find_by_id("F3"), OrchardField)
+
+    # Silinen parsel dosyadan da çıkar
+    def test_remove_updates_file(self):
+        repo = JsonFieldRepository(self.path)
+        repo.add(self.grain)
+        repo.add(self.vegetable)
+        repo.remove("F1")
+        self.assertEqual(len(JsonFieldRepository(self.path)), 1)
+
+    # Aynı kimlikle ikinci parsel yine reddedilir
+    def test_duplicate_is_still_rejected(self):
+        repo = JsonFieldRepository(self.path)
+        repo.add(self.grain)
+        with self.assertRaises(DuplicateFieldError):
+            repo.add(GrainField("F1", "x", 5, "kum", "Arpa", 100))
+
+    # Bozuk JSON dosyası hata verir
+    def test_corrupt_file_raises(self):
+        self.path.write_text("{bozuk", encoding="utf-8")
+        with self.assertRaises(InvalidFieldDataError):
+            JsonFieldRepository(self.path)
+
+    # Liste olmayan dosya içeriği hata verir
+    def test_non_list_file_raises(self):
+        self.path.write_text('{"a": 1}', encoding="utf-8")
+        with self.assertRaises(InvalidFieldDataError):
+            JsonFieldRepository(self.path)
+
+    # Bilinmeyen parsel türü hata verir
+    def test_unknown_type_raises(self):
+        self.path.write_text('[{"field_type": "ufo"}]', encoding="utf-8")
+        with self.assertRaises(InvalidFieldDataError):
+            JsonFieldRepository(self.path)
+
+    # Servis üzerinden yapılan değişiklikler dosyaya yazılır
+    def test_service_changes_are_saved(self):
+        service = FieldService(JsonFieldRepository(self.path))
+        service.add_field(self.grain)
+        service.plant_crop("F1", "Buğday")
+        service.update_status("F1", FieldStatus.GROWING)
+        reloaded = JsonFieldRepository(self.path)
+        self.assertEqual(reloaded.find_by_id("F1").status, FieldStatus.GROWING)
+
 
 
 if __name__ == "__main__":

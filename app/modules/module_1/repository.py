@@ -31,7 +31,9 @@ class FieldRepository:
         if field_id not in self._fields:
             raise FieldNotFoundError(f"Parsel bulunamadı: {field_id}")
         return self._fields[field_id]
-
+    #değişiklikleri kalıcı hale getirir
+    def save(self):
+        pass
     # Tüm parselleri liste olarak verir
     def list_all(self):
         return list(self._fields.values())
