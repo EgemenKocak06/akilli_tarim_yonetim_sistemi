@@ -2,7 +2,7 @@ import unittest
 
 from app.modules.module_1.base import FieldBase, FieldStatus
 from app.modules.module_1.exceptions import DuplicateFieldError, FieldNotFoundError, InvalidAreaError, InvalidFieldDataError, InvalidStatusTransitionError
-from app.modules.module_1.implementations import FieldService, GrainField, OrchardField, VegetableField
+from app.modules.module_1.implementations import FieldService, GrainField, GreenhouseField, OrchardField, VegetableField
 from app.modules.module_1.repository import FieldRepository
 
 
@@ -154,6 +154,29 @@ class TestSubclasses(FieldTestCase):
     def test_trees_per_decare(self):
         self.assertEqual(self.orchard.trees_per_decare(), 20.0)
 
+# Sera parseli testleri
+class TestGreenhouseField(FieldTestCase):
+    # Sera verimi artış katsayısıyla hesaplanır
+    def test_greenhouse_yield_has_boost(self):
+        greenhouse = GreenhouseField("F7", "Sera 1", 5, "Tınlı", 22.5, 4000)
+        self.assertEqual(greenhouse.estimate_yield_kg(), 30000.0)
+
+    # Negatif sıcaklık kabul edilir
+    def test_negative_temperature_is_allowed(self):
+        greenhouse = GreenhouseField("F8", "Soğuk Sera", 5, "kum", -3, 1000)
+        self.assertEqual(greenhouse.temperature_c, -3.0)
+
+    # Sayı olmayan sıcaklık reddedilir
+    def test_non_numeric_temperature_is_rejected(self):
+        with self.assertRaises(InvalidFieldDataError):
+            GreenhouseField("F9", "x", 5, "kum", "sıcak", 1000)
+
+    # Sera türü adını ve tanımını verir
+    def test_greenhouse_type_and_description(self):
+        greenhouse = GreenhouseField("F7", "Sera 1", 5, "Tınlı", 22.5, 4000)
+        self.assertEqual(greenhouse.get_field_type(), "greenhouse")
+        self.assertIn("[Sera]", greenhouse.describe())
+
 
 # Repository testleri
 class TestFieldRepository(FieldTestCase):
@@ -302,7 +325,10 @@ class TestFieldService(FieldTestCase):
     def test_list_by_crop(self):
         self.service.plant_crop("F1", "Buğday")
         self.assertEqual(self.service.list_by_crop("buğday"), [self.grain])
-
+        # Toprak türüne göre toplam alan hesaplanır
+    def test_total_area_by_soil_type(self):
+        self.assertEqual(self.service.total_area_by_soil_type("killi"), 40.0)
+        self.assertEqual(self.service.total_area_by_soil_type("yok"), 0)
 
 if __name__ == "__main__":
     unittest.main()

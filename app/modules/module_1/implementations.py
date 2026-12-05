@@ -99,6 +99,7 @@ class OrchardField(FieldBase):
         self.tree_count = tree_count
         self.yield_per_tree_kg = yield_per_tree_kg
 
+
     # Ağaç sayısını döndürür
     @property
     def tree_count(self):
@@ -136,7 +137,50 @@ class OrchardField(FieldBase):
     # Dekara düşen ağaç sayısını hesaplar
     def trees_per_decare(self):
         return round(self._tree_count / self.area_decare, 2)
+# Seraları temsil eden parsel türü
+class GreenhouseField(FieldBase):
+    # Sera veriminin açık alana göre artış katsayısı
+    _YIELD_BOOST = 1.5
 
+    # Sera parselini oluşturur
+    def __init__(self, field_id, name, area_decare, soil_type, temperature_c, yield_per_decare_kg):
+        super().__init__(field_id, name, area_decare, soil_type)
+        self.temperature_c = temperature_c
+        self.yield_per_decare_kg = yield_per_decare_kg
+
+    # Sera sıcaklığını döndürür
+    @property
+    def temperature_c(self):
+        return self._temperature_c
+
+    # Sıcaklığı sayı olarak doğrulayıp atar (negatif olabilir)
+    @temperature_c.setter
+    def temperature_c(self, value):
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            raise InvalidFieldDataError("temperature_c bir sayı olmalıdır")
+        self._temperature_c = float(value)
+
+    # Dekar başına beklenen verimi döndürür
+    @property
+    def yield_per_decare_kg(self):
+        return self._yield_per_decare_kg
+
+    # Dekar başına verimi doğrulayarak atar
+    @yield_per_decare_kg.setter
+    def yield_per_decare_kg(self, value):
+        self._yield_per_decare_kg = self.validate_positive(value, "yield_per_decare_kg")
+
+    # Parsel türünün adını verir
+    def get_field_type(self):
+        return "greenhouse"
+
+    # Verimi alan, dekar verimi ve sera katsayısıyla hesaplar
+    def estimate_yield_kg(self):
+        return self.area_decare * self._yield_per_decare_kg * self._YIELD_BOOST
+
+    # Parseli tek satırda tanımlar
+    def describe(self):
+        return f"[Sera] {self.name} - {self.area_decare} dekar, {self.soil_type}, {self._temperature_c} °C"
 
 # Parsel iş kurallarını yöneten servis sınıfı
 class FieldService:
@@ -198,3 +242,6 @@ class FieldService:
     # Ekili parsellerin tahmini toplam verimini hesaplar
     def total_estimated_yield_kg(self):
         return sum(field.estimate_yield_kg() for field in self._repository.list_all() if field.status is not FieldStatus.EMPTY)
+        # Toprak türüne göre parsellerin toplam alanını hesaplar
+    def total_area_by_soil_type(self, soil_type):
+        return sum(field.area_decare for field in self._repository.filter_by_soil_type(soil_type))
