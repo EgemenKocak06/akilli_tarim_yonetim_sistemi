@@ -106,7 +106,42 @@ class FieldBase(ABC):
         if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
             raise InvalidFieldDataError(f"{label} pozitif bir sayı olmalıdır")
         return float(value)
+        # Sözlükten parsel nesnesi üretir (alt sınıfın ek alanları da geçer)
+    @classmethod
+    def from_dict(cls, data):
+        if not isinstance(data, dict):
+            raise InvalidFieldDataError("Parsel verisi sözlük olmalıdır")
+        arguments = {key: value for key, value in data.items() if key not in ("field_type", "crop_name", "status")}
+        try:
+            field = cls(**arguments)
+        except TypeError as error:
+            raise InvalidFieldDataError(f"Eksik veya fazla alan: {error}") from error
+        field._restore_state(data.get("crop_name"), data.get("status", "empty"))
+        return field
 
+    # Parseli sözlüğe çevirir (alt sınıflar ek alan ekler)
+    def to_dict(self):
+        return {
+            "field_type": self.get_field_type(),
+            "field_id": self._field_id,
+            "name": self._name,
+            "area_decare": self._area_decare,
+            "soil_type": self._soil_type,
+            "crop_name": self._crop_name,
+            "status": self._status.value,
+        }
+
+    # Kayıtlı ürün ve durumu doğrulayarak geri yükler
+    def _restore_state(self, crop_name, status):
+        try:
+            status = FieldStatus(status)
+        except ValueError as error:
+            raise InvalidFieldDataError(f"Geçersiz durum: {status!r}") from error
+        crop = None if crop_name is None else self.validate_text(crop_name, "crop_name")
+        if (status is FieldStatus.EMPTY) != (crop is None):
+            raise InvalidFieldDataError("Durum ile ürün adı tutarsız")
+        self._crop_name = crop
+        self._status = status
     #Parseli tek satırda tanımlar
     @abstractmethod
     def describe(self):

@@ -330,5 +330,55 @@ class TestFieldService(FieldTestCase):
         self.assertEqual(self.service.total_area_by_soil_type("killi"), 40.0)
         self.assertEqual(self.service.total_area_by_soil_type("yok"), 0)
 
+# Sözlüğe çevirme ve sözlükten oluşturma testleri
+class TestSerialization(FieldTestCase):
+    # Sözlük tür adını ve özel alanları içerir
+    def test_to_dict_contains_type_and_fields(self):
+        data = self.grain.to_dict()
+        self.assertEqual(data["field_type"], "grain")
+        self.assertEqual(data["grain_type"], "Buğday")
+        self.assertEqual(data["status"], "empty")
+
+    # Durum ve ürün bilgisi sözlükten geri yüklenir
+    def test_round_trip_keeps_state(self):
+        self.grain.plant("Buğday")
+        self.grain.mark_growing()
+        restored = GrainField.from_dict(self.grain.to_dict())
+        self.assertEqual(restored.status, FieldStatus.GROWING)
+        self.assertEqual(restored.crop_name, "Buğday")
+
+    # Her tür sözlükten aynı değerlerle yeniden oluşur
+    def test_round_trip_for_every_type(self):
+        greenhouse = GreenhouseField("F7", "Sera 1", 5, "Tınlı", 22.5, 4000)
+        for field in (self.grain, self.vegetable, self.orchard, greenhouse):
+            restored = type(field).from_dict(field.to_dict())
+            self.assertEqual(restored.to_dict(), field.to_dict())
+            self.assertIsNot(restored, field)
+
+    # Sözlük olmayan veri reddedilir
+    def test_from_dict_rejects_non_dict(self):
+        with self.assertRaises(InvalidFieldDataError):
+            GrainField.from_dict("parsel")
+
+    # Eksik alanlı sözlük reddedilir
+    def test_from_dict_rejects_missing_fields(self):
+        with self.assertRaises(InvalidFieldDataError):
+            GrainField.from_dict({"field_id": "F1"})
+
+    # Geçersiz durum adı reddedilir
+    def test_from_dict_rejects_bad_status(self):
+        data = self.grain.to_dict()
+        data["status"] = "uçuyor"
+        with self.assertRaises(InvalidFieldDataError):
+            GrainField.from_dict(data)
+
+    # Durumla çelişen ürün bilgisi reddedilir
+    def test_from_dict_rejects_inconsistent_state(self):
+        data = self.grain.to_dict()
+        data["crop_name"] = "Buğday"
+        with self.assertRaises(InvalidFieldDataError):
+            GrainField.from_dict(data)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -42,7 +42,11 @@ class GrainField(FieldBase):
     # Parseli tek satırda tanımlar
     def describe(self):
         return f"[Tahıl] {self.name} - {self.area_decare} dekar, {self.soil_type}, {self._grain_type}"
-
+        # Ortak alanlara tahıl alanlarını ekleyerek sözlüğe çevirir
+    def to_dict(self):
+        data = super().to_dict()
+        data.update({"grain_type": self._grain_type, "yield_per_decare_kg": self._yield_per_decare_kg})
+        return data
 
 # Sebze tarlalarını temsil eden parsel türü
 class VegetableField(FieldBase):
@@ -89,7 +93,11 @@ class VegetableField(FieldBase):
     # Haftada kaç kez sulandığını hesaplar
     def weekly_watering_count(self):
         return round(7 / self._irrigation_frequency_days, 2)
-
+        # Ortak alanlara sebze alanlarını ekleyerek sözlüğe çevirir
+    def to_dict(self):
+        data = super().to_dict()
+        data.update({"irrigation_frequency_days": self._irrigation_frequency_days, "yield_per_decare_kg": self._yield_per_decare_kg})
+        return data
 
 # Meyve bahçelerini temsil eden parsel türü
 class OrchardField(FieldBase):
@@ -137,6 +145,11 @@ class OrchardField(FieldBase):
     # Dekara düşen ağaç sayısını hesaplar
     def trees_per_decare(self):
         return round(self._tree_count / self.area_decare, 2)
+        # Ortak alanlara bahçe alanlarını ekleyerek sözlüğe çevirir
+    def to_dict(self):
+        data = super().to_dict()
+        data.update({"tree_count": self._tree_count, "yield_per_tree_kg": self._yield_per_tree_kg})
+        return data
 # Seraları temsil eden parsel türü
 class GreenhouseField(FieldBase):
     # Sera veriminin açık alana göre artış katsayısı
@@ -181,6 +194,11 @@ class GreenhouseField(FieldBase):
     # Parseli tek satırda tanımlar
     def describe(self):
         return f"[Sera] {self.name} - {self.area_decare} dekar, {self.soil_type}, {self._temperature_c} °C"
+        # Ortak alanlara sera alanlarını ekleyerek sözlüğe çevirir
+    def to_dict(self):
+        data = super().to_dict()
+        data.update({"temperature_c": self._temperature_c, "yield_per_decare_kg": self._yield_per_decare_kg})
+        return data
 
 # Parsel iş kurallarını yöneten servis sınıfı
 class FieldService:
