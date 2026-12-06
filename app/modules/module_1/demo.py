@@ -1,7 +1,9 @@
+import tempfile
+from pathlib import Path
 from .base import FieldStatus
 from .exceptions import FieldError
 from .implementations import FieldService, GrainField, OrchardField, VegetableField
-
+from .json_repository import JsonFieldRepository
 
 # Demoda kullanılacak örnek parselleri üretir
 def build_fields():
@@ -23,7 +25,20 @@ def attempt(label, action, *args):
         action(*args)
     except FieldError as error:
         print(f"{label}: {type(error).__name__} - {error}")
-
+# Parsellerin JSON dosyasına kaydedilip geri yüklendiğini gösterir
+def run_persistence_demo():
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "fields.json"
+        service = FieldService(JsonFieldRepository(path))
+        for field in build_fields():
+            service.add_field(field)
+        service.plant_crop("F1", "Buğday")
+        service.update_status("F1", FieldStatus.GROWING)
+        print_title("JSON kaydı")
+        print("Dosya oluştu:", path.exists())
+        reloaded = JsonFieldRepository(path)
+        print("Yeniden yüklenen parsel sayısı:", len(reloaded))
+        print("F1 durumu:", reloaded.find_by_id("F1").status.value, reloaded.find_by_id("F1").crop_name)
 
 # Parsel modülünün demo senaryosunu çalıştırır
 def run_demo():
@@ -49,6 +64,7 @@ def run_demo():
     attempt("Olmayan parsele ekim", service.plant_crop, "YOK", "Arpa")
     attempt("Negatif alanlı parsel", GrainField, "F9", "x", -3, "kum", "Arpa", 100)
     attempt("Aynı kimlikle parsel", service.add_field, GrainField("F1", "y", 5, "kum", "Arpa", 100))
+    run_persistence_demo()
 
 
 if __name__ == "__main__":
