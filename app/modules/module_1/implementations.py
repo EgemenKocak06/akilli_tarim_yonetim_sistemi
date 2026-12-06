@@ -4,22 +4,13 @@ from .repository import FieldRepository
 
 
 # Tahıl tarlalarını temsil eden parsel türü
-class GrainField(FieldBase):
-    # Tahıl parselini oluşturur
-    def __init__(self, field_id, name, area_decare, soil_type, grain_type, yield_per_decare_kg):
+
+# Dekar başına verimle çalışan parsellerin ortak soyut sınıfı
+class AreaYieldField(FieldBase):
+    # Ortak alanları ve dekar verimini kurar
+    def __init__(self, field_id, name, area_decare, soil_type, yield_per_decare_kg):
         super().__init__(field_id, name, area_decare, soil_type)
-        self.grain_type = grain_type
         self.yield_per_decare_kg = yield_per_decare_kg
-
-    # Tahıl türünü döndürür
-    @property
-    def grain_type(self):
-        return self._grain_type
-
-    # Tahıl türünü doğrulayarak atar
-    @grain_type.setter
-    def grain_type(self, value):
-        self._grain_type = self.validate_text(value, "grain_type")
 
     # Dekar başına beklenen verimi döndürür
     @property
@@ -31,30 +22,53 @@ class GrainField(FieldBase):
     def yield_per_decare_kg(self, value):
         self._yield_per_decare_kg = self.validate_positive(value, "yield_per_decare_kg")
 
-    # Parsel türünün adını verir
-    def get_field_type(self):
-        return "grain"
-
     # Verimi alan ile dekar verimini çarparak hesaplar
     def estimate_yield_kg(self):
         return self.area_decare * self._yield_per_decare_kg
 
+    # Ortak alanlara dekar verimini ekleyerek sözlüğe çevirir
+    def to_dict(self):
+        data = super().to_dict()
+        data["yield_per_decare_kg"] = self._yield_per_decare_kg
+        return data
+
+
+# Tahıl tarlalarını temsil eden parsel türü
+class GrainField(AreaYieldField):
+    # Tahıl parselini oluşturur
+    def __init__(self, field_id, name, area_decare, soil_type, grain_type, yield_per_decare_kg):
+        super().__init__(field_id, name, area_decare, soil_type, yield_per_decare_kg)
+        self.grain_type = grain_type
+
+    # Tahıl türünü döndürür
+    @property
+    def grain_type(self):
+        return self._grain_type
+
+    # Tahıl türünü doğrulayarak atar
+    @grain_type.setter
+    def grain_type(self, value):
+        self._grain_type = self.validate_text(value, "grain_type")
+
+    # Parsel türünün adını verir
+    def get_field_type(self):
+        return "grain"
+
     # Parseli tek satırda tanımlar
     def describe(self):
         return f"[Tahıl] {self.name} - {self.area_decare} dekar, {self.soil_type}, {self._grain_type}"
-        # Ortak alanlara tahıl alanlarını ekleyerek sözlüğe çevirir
+
+    # Ortak alanlara tahıl türünü ekleyerek sözlüğe çevirir
     def to_dict(self):
         data = super().to_dict()
-        data.update({"grain_type": self._grain_type, "yield_per_decare_kg": self._yield_per_decare_kg})
+        data["grain_type"] = self._grain_type
         return data
-
 # Sebze tarlalarını temsil eden parsel türü
-class VegetableField(FieldBase):
+class VegetableField(AreaYieldField):
     # Sebze parselini oluşturur
     def __init__(self, field_id, name, area_decare, soil_type, irrigation_frequency_days, yield_per_decare_kg):
-        super().__init__(field_id, name, area_decare, soil_type)
+        super().__init__(field_id, name, area_decare, soil_type, yield_per_decare_kg)
         self.irrigation_frequency_days = irrigation_frequency_days
-        self.yield_per_decare_kg = yield_per_decare_kg
 
     # Kaç günde bir sulandığını döndürür
     @property
@@ -68,23 +82,9 @@ class VegetableField(FieldBase):
             raise InvalidFieldDataError("irrigation_frequency_days pozitif bir tam sayı olmalıdır")
         self._irrigation_frequency_days = value
 
-    # Dekar başına beklenen verimi döndürür
-    @property
-    def yield_per_decare_kg(self):
-        return self._yield_per_decare_kg
-
-    # Dekar başına verimi doğrulayarak atar
-    @yield_per_decare_kg.setter
-    def yield_per_decare_kg(self, value):
-        self._yield_per_decare_kg = self.validate_positive(value, "yield_per_decare_kg")
-
     # Parsel türünün adını verir
     def get_field_type(self):
         return "vegetable"
-
-    # Verimi alan ile dekar verimini çarparak hesaplar
-    def estimate_yield_kg(self):
-        return self.area_decare * self._yield_per_decare_kg
 
     # Parseli tek satırda tanımlar
     def describe(self):
@@ -93,10 +93,11 @@ class VegetableField(FieldBase):
     # Haftada kaç kez sulandığını hesaplar
     def weekly_watering_count(self):
         return round(7 / self._irrigation_frequency_days, 2)
-        # Ortak alanlara sebze alanlarını ekleyerek sözlüğe çevirir
+
+    # Ortak alanlara sulama sıklığını ekleyerek sözlüğe çevirir
     def to_dict(self):
         data = super().to_dict()
-        data.update({"irrigation_frequency_days": self._irrigation_frequency_days, "yield_per_decare_kg": self._yield_per_decare_kg})
+        data["irrigation_frequency_days"] = self._irrigation_frequency_days
         return data
 
 # Meyve bahçelerini temsil eden parsel türü
@@ -151,15 +152,15 @@ class OrchardField(FieldBase):
         data.update({"tree_count": self._tree_count, "yield_per_tree_kg": self._yield_per_tree_kg})
         return data
 # Seraları temsil eden parsel türü
-class GreenhouseField(FieldBase):
+# Seraları temsil eden parsel türü
+class GreenhouseField(AreaYieldField):
     # Sera veriminin açık alana göre artış katsayısı
     _YIELD_BOOST = 1.5
 
     # Sera parselini oluşturur
     def __init__(self, field_id, name, area_decare, soil_type, temperature_c, yield_per_decare_kg):
-        super().__init__(field_id, name, area_decare, soil_type)
+        super().__init__(field_id, name, area_decare, soil_type, yield_per_decare_kg)
         self.temperature_c = temperature_c
-        self.yield_per_decare_kg = yield_per_decare_kg
 
     # Sera sıcaklığını döndürür
     @property
@@ -173,31 +174,22 @@ class GreenhouseField(FieldBase):
             raise InvalidFieldDataError("temperature_c bir sayı olmalıdır")
         self._temperature_c = float(value)
 
-    # Dekar başına beklenen verimi döndürür
-    @property
-    def yield_per_decare_kg(self):
-        return self._yield_per_decare_kg
-
-    # Dekar başına verimi doğrulayarak atar
-    @yield_per_decare_kg.setter
-    def yield_per_decare_kg(self, value):
-        self._yield_per_decare_kg = self.validate_positive(value, "yield_per_decare_kg")
-
     # Parsel türünün adını verir
     def get_field_type(self):
         return "greenhouse"
 
-    # Verimi alan, dekar verimi ve sera katsayısıyla hesaplar
+    # Üst sınıfın verimini sera katsayısıyla çarpar
     def estimate_yield_kg(self):
-        return self.area_decare * self._yield_per_decare_kg * self._YIELD_BOOST
+        return super().estimate_yield_kg() * self._YIELD_BOOST
 
     # Parseli tek satırda tanımlar
     def describe(self):
         return f"[Sera] {self.name} - {self.area_decare} dekar, {self.soil_type}, {self._temperature_c} °C"
-        # Ortak alanlara sera alanlarını ekleyerek sözlüğe çevirir
+
+    # Ortak alanlara sıcaklığı ekleyerek sözlüğe çevirir
     def to_dict(self):
         data = super().to_dict()
-        data.update({"temperature_c": self._temperature_c, "yield_per_decare_kg": self._yield_per_decare_kg})
+        data["temperature_c"] = self._temperature_c
         return data
 
 # Parsel iş kurallarını yöneten servis sınıfı
@@ -235,6 +227,7 @@ class FieldService:
         return field
 
     # Parsel durumunu kurallara uyarak günceller
+        # Parsel durumunu kurallara uyarak günceller
     def update_status(self, field_id, new_status):
         if not isinstance(new_status, FieldStatus):
             raise InvalidFieldDataError("Durum FieldStatus türünde olmalıdır")
