@@ -259,3 +259,27 @@ class FieldService:
         # Toprak türüne göre parsellerin toplam alanını hesaplar
     def total_area_by_soil_type(self, soil_type):
         return sum(field.area_decare for field in self._repository.filter_by_soil_type(soil_type))
+        # Toprak türlerine göre toplam alanı sözlük olarak verir
+    def area_report_by_soil_type(self):
+        report = {}
+        for field in self._repository.list_all():
+            report[field.soil_type] = report.get(field.soil_type, 0) + field.area_decare
+        return report
+
+    # Her durumdaki parsel sayısını sözlük olarak verir
+    def status_summary(self):
+        summary = {status.value: 0 for status in FieldStatus}
+        for field in self._repository.list_all():
+            summary[field.status.value] += 1
+        return summary
+
+    # Ürün adına göre ekili alan ve tahmini verimi raporlar
+    def crop_report(self):
+        report = {}
+        for field in self._repository.list_all():
+            if field.crop_name is None:
+                continue
+            entry = report.setdefault(field.crop_name, {"area_decare": 0, "estimated_yield_kg": 0})
+            entry["area_decare"] += field.area_decare
+            entry["estimated_yield_kg"] += field.estimate_yield_kg()
+        return report

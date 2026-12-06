@@ -458,7 +458,50 @@ class TestJsonFieldRepository(FieldTestCase):
         service.update_status("F1", FieldStatus.GROWING)
         reloaded = JsonFieldRepository(self.path)
         self.assertEqual(reloaded.find_by_id("F1").status, FieldStatus.GROWING)
+# Servis rapor testleri
+class TestFieldReports(FieldTestCase):
+    # Her testten önce üç parselli bir servis hazırlanır
+    def setUp(self):
+        super().setUp()
+        self.service = FieldService.from_fields([self.grain, self.vegetable, self.orchard])
 
+    # Toprak türüne göre alan raporu doğru toplanır
+    def test_area_report_by_soil_type(self):
+        expected = {"killi": 40.0, "kumlu": 8.0, "tınlı": 20.0}
+        self.assertEqual(self.service.area_report_by_soil_type(), expected)
+
+    # Başlangıçta tüm parseller boş sayılır
+    def test_status_summary_initially_all_empty(self):
+        expected = {"empty": 3, "planted": 0, "growing": 0, "harvest_ready": 0}
+        self.assertEqual(self.service.status_summary(), expected)
+
+    # Ekimden sonra durum özeti güncellenir
+    def test_status_summary_after_planting(self):
+        self.service.plant_crop("F1", "Buğday")
+        summary = self.service.status_summary()
+        self.assertEqual(summary["empty"], 2)
+        self.assertEqual(summary["planted"], 1)
+
+    # Ekili olmayan depoda ürün raporu boştur
+    def test_crop_report_is_empty_without_crops(self):
+        self.assertEqual(self.service.crop_report(), {})
+
+    # Ürün raporu alan ve verimi ürüne göre toplar
+    def test_crop_report_groups_by_crop(self):
+        self.service.plant_crop("F1", "Buğday")
+        self.service.plant_crop("F3", "Elma")
+        report = self.service.crop_report()
+        self.assertEqual(report["Buğday"], {"area_decare": 40.0, "estimated_yield_kg": 14000.0})
+        self.assertEqual(report["Elma"], {"area_decare": 20.0, "estimated_yield_kg": 18000.0})
+
+    # Aynı ürünü ekili iki parsel tek satırda toplanır
+    def test_crop_report_sums_same_crop(self):
+        self.service.add_field(GrainField("F4", "Güney Tarla", 10, "Kum", "Buğday", 300))
+        self.service.plant_crop("F1", "Buğday")
+        self.service.plant_crop("F4", "Buğday")
+        entry = self.service.crop_report()["Buğday"]
+        self.assertEqual(entry["area_decare"], 50.0)
+        self.assertEqual(entry["estimated_yield_kg"], 17000.0)
 
 
 if __name__ == "__main__":
