@@ -68,6 +68,56 @@ class TestFieldCreation(FieldTestCase):
     def test_field_id_is_read_only(self):
         with self.assertRaises(AttributeError):
             self.grain.field_id = "X"
+        # Boş kimlik reddedilir
+    def test_empty_field_id_is_rejected(self):
+        with self.assertRaises(InvalidFieldDataError):
+            GrainField("", "x", 5, "kum", "Arpa", 100)
+
+    # Metin olmayan kimlik reddedilir
+    def test_non_string_field_id_is_rejected(self):
+        with self.assertRaises(InvalidFieldDataError):
+            GrainField(123, "x", 5, "kum", "Arpa", 100)
+
+    # Mantıksal değer alan olarak kabul edilmez
+    def test_boolean_area_is_rejected(self):
+        with self.assertRaises(InvalidAreaError):
+            GrainField("F4", "x", True, "kum", "Arpa", 100)
+
+    # Ad kenar boşluklarından temizlenir
+    def test_name_is_trimmed(self):
+        self.grain.name = "  Yeni Ad  "
+        self.assertEqual(self.grain.name, "Yeni Ad")
+
+    # Toprak türü küçük harfe çevrilir
+    def test_soil_type_is_lowercased(self):
+        self.grain.soil_type = "KUMLU"
+        self.assertEqual(self.grain.soil_type, "kumlu")
+
+    # Boş toprak türü reddedilir
+    def test_empty_soil_type_is_rejected(self):
+        with self.assertRaises(InvalidFieldDataError):
+            self.grain.soil_type = ""
+
+    # Ürün adı ve durum doğrudan atanamaz
+    def test_crop_and_status_are_read_only(self):
+        with self.assertRaises(AttributeError):
+            self.grain.crop_name = "Arpa"
+        with self.assertRaises(AttributeError):
+            self.grain.status = FieldStatus.PLANTED
+
+    # Ürün adı ekilirken kenar boşluklarından temizlenir
+    def test_crop_name_is_trimmed(self):
+        self.grain.plant("  Arpa ")
+        self.assertEqual(self.grain.crop_name, "Arpa")
+
+    # Soyut metotları eksik alt sınıf üretilemez
+    def test_incomplete_subclass_cannot_be_created(self):
+        class Incomplete(FieldBase):
+            def describe(self):
+                return "eksik"
+
+        with self.assertRaises(TypeError):
+            Incomplete("F9", "x", 1, "kum")
 
 
 # Durum geçişi testleri
@@ -406,6 +456,27 @@ class TestFieldService(FieldTestCase):
     def test_list_largest_rejects_bad_count(self):
         with self.assertRaises(InvalidFieldDataError):
             self.service.list_largest_fields(0)
+# Statik doğrulama metodu testleri
+class TestStaticValidators(unittest.TestCase):
+    # Metin doğrulayıcı kenar boşluklarını temizler
+    def test_validate_text_trims_value(self):
+        self.assertEqual(FieldBase.validate_text("  a ", "etiket"), "a")
+
+    # Metin doğrulayıcı geçersiz değerleri reddeder
+    def test_validate_text_rejects_bad_values(self):
+        for value in ("", "   ", 5, None):
+            with self.assertRaises(InvalidFieldDataError):
+                FieldBase.validate_text(value, "etiket")
+
+    # Pozitif sayı doğrulayıcı sayıyı float yapar
+    def test_validate_positive_returns_float(self):
+        self.assertEqual(FieldBase.validate_positive(3, "etiket"), 3.0)
+
+    # Pozitif sayı doğrulayıcı geçersiz değerleri reddeder
+    def test_validate_positive_rejects_bad_values(self):
+        for value in (0, -2, "a", True, None):
+            with self.assertRaises(InvalidFieldDataError):
+                FieldBase.validate_positive(value, "etiket")
 
 # Sözlüğe çevirme ve sözlükten oluşturma testleri
 class TestSerialization(FieldTestCase):
@@ -541,6 +612,36 @@ class TestJsonFieldRepository(FieldTestCase):
         reloaded = JsonFieldRepository(self.path)
         self.assertEqual(len(reloaded), 1)
         self.assertEqual(reloaded.find_by_id("F1").area_decare, 60.0)
+        # Dosya Türkçe karakterleri olduğu gibi saklar
+    def test_file_keeps_turkish_characters(self):
+        repo = JsonFieldRepository(self.path)
+        repo.add(self.grain)
+        self.assertIn("Buğday", self.path.read_text(encoding="utf-8"))
+
+    # Alanları eksik kayıt hata verir
+    def test_record_with_missing_fields_raises(self):
+        self.path.write_text('[{"field_type": "grain", "field_id": "F1"}]', encoding="utf-8")
+        with self.assertRaises(InvalidFieldDataError):
+            JsonFieldRepository(self.path)
+
+    # Geçersiz durumlu kayıt hata verir
+    def test_record_with_bad_status_raises(self):
+        data = self.grain.to_dict()
+        data["status"] = "uçuyor"
+        self.path.write_text(json.dumps([data]), encoding="utf-8")
+        with self.assertRaises(InvalidFieldDataError):
+            JsonFieldRepository(self.path)
+
+    # Son parsel silinince dosya boş liste olur
+    def test_removing_last_field_writes_empty_list(self):
+        repo = JsonFieldRepository(self.path)
+        repo.add(self.grain)
+        repo.remove("F1")
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")), [])
+
+    # Dosya yolu özelliği verilen yolu döndürür
+    def test_file_path_property(self):
+        self.assertEqual(JsonFieldRepository(self.path).file_path, self.path)
 # Servis rapor testleri
 class TestFieldReports(FieldTestCase):
     # Her testten önce üç parselli bir servis hazırlanır

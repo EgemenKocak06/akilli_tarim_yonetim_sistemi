@@ -25,6 +25,18 @@ def attempt(label, action, *args):
         action(*args)
     except FieldError as error:
         print(f"{label}: {type(error).__name__} - {error}")
+# İş kurallarını ve raporları gösterir
+def run_rules_demo(service, fields):
+    print_title("İş kuralları")
+    attempt("Ekili parseli silme", service.remove_field, "F3")
+    service.resize_field("F1", 45)
+    print("Boş parselin yeni alanı:", fields[0].area_decare)
+    attempt("Ekili parselin alanını değiştirme", service.resize_field, "F3", 30)
+    print_title("Raporlar")
+    print("Durum özeti:", service.status_summary())
+    print("Toprak türüne göre alan:", service.area_report_by_soil_type())
+    print("Ürün raporu:", service.crop_report())
+    print("En büyük iki parsel:", [field.name for field in service.list_largest_fields(2)])
 # Parsellerin JSON dosyasına kaydedilip geri yüklendiğini gösterir
 def run_persistence_demo():
     with tempfile.TemporaryDirectory() as directory:
@@ -64,6 +76,7 @@ def run_demo():
     attempt("Olmayan parsele ekim", service.plant_crop, "YOK", "Arpa")
     attempt("Negatif alanlı parsel", GrainField, "F9", "x", -3, "kum", "Arpa", 100)
     attempt("Aynı kimlikle parsel", service.add_field, GrainField("F1", "y", 5, "kum", "Arpa", 100))
+    run_rules_demo(service, fields)
     run_persistence_demo()
 
 
