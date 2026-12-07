@@ -1,5 +1,5 @@
 from .base import FieldBase, FieldStatus
-from .exceptions import InvalidFieldDataError
+from .exceptions import FieldInUseError,InvalidFieldDataError
 from .repository import FieldRepository
 
 
@@ -283,3 +283,29 @@ class FieldService:
             entry["area_decare"] += field.area_decare
             entry["estimated_yield_kg"] += field.estimate_yield_kg()
         return report
+        # Boş parseli depodan siler, ekili parsel silinemez
+    def remove_field(self, field_id):
+        field = self._repository.find_by_id(field_id)
+        if field.status is not FieldStatus.EMPTY:
+            raise FieldInUseError(f"Ekili parsel silinemez: {field_id}")
+        self._repository.remove(field_id)
+        return field
+
+    # Boş parselin alanını günceller, ekili parselin alanı değiştirilemez
+    def resize_field(self, field_id, new_area_decare):
+        field = self._repository.find_by_id(field_id)
+        if field.status is not FieldStatus.EMPTY:
+            raise FieldInUseError(f"Ekili parselin alanı değiştirilemez: {field_id}")
+        field.area_decare = new_area_decare
+        self._repository.save()
+        return field
+
+    # Parselleri tür adına göre listeler
+    def list_by_type(self, field_type):
+        return [field for field in self._repository.list_all() if field.get_field_type() == field_type]
+
+    # Alanı en büyük parselleri büyükten küçüğe verir
+    def list_largest_fields(self, count):
+        if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
+            raise InvalidFieldDataError("count pozitif bir tam sayı olmalıdır")
+        return self._repository.list_sorted_by_area(descending=True)[:count]

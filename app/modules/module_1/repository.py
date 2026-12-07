@@ -1,6 +1,6 @@
 from .base import FieldBase, FieldStatus
 from .exceptions import DuplicateFieldError, FieldNotFoundError, InvalidFieldDataError
-
+from operator import attrgetter
 
 # Parselleri bellekte sözlükte tutan depo sınıfı
 class FieldRepository:
@@ -51,3 +51,15 @@ class FieldRepository:
     def filter_by_crop(self, crop_name):
         crop_name = FieldBase.validate_text(crop_name, "crop_name").lower()
         return [field for field in self._fields.values() if field.crop_name and field.crop_name.lower() == crop_name]
+        # Alanı verilen aralıktaki parselleri süzer
+    def filter_by_area_range(self, min_area, max_area):
+        for value in (min_area, max_area):
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
+                raise InvalidFieldDataError("Alan sınırları negatif olmayan sayı olmalıdır")
+        if min_area > max_area:
+            raise InvalidFieldDataError("En küçük alan en büyük alandan büyük olamaz")
+        return [field for field in self._fields.values() if min_area <= field.area_decare <= max_area]
+
+    # Parselleri alana göre artan ya da azalan sırada verir
+    def list_sorted_by_area(self, descending=False):
+        return sorted(self._fields.values(), key=attrgetter("area_decare"), reverse=descending)

@@ -26,3 +26,7 @@ class DuplicateFieldError(FieldError):
 # İstenen parsel bulunamayınca oluşan hata
 class FieldNotFoundError(FieldError):
     pass
+
+#ekili parselde yapılamayan işlem hatası
+class FieldInUseError(FieldError):
+    pass

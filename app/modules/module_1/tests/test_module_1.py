@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from app.modules.module_1.base import FieldBase, FieldStatus
-from app.modules.module_1.exceptions import DuplicateFieldError, FieldNotFoundError, InvalidAreaError, InvalidFieldDataError, InvalidStatusTransitionError
+from app.modules.module_1.exceptions import DuplicateFieldError,FieldInUseError, FieldNotFoundError, InvalidAreaError, InvalidFieldDataError, InvalidStatusTransitionError
 from app.modules.module_1.implementations import FieldService, GrainField, GreenhouseField, OrchardField, VegetableField
 from app.modules.module_1.json_repository import JsonFieldRepository
 from app.modules.module_1.repository import FieldRepository
@@ -249,6 +249,27 @@ class TestFieldRepository(FieldTestCase):
         self.orchard.plant("Elma")
         self.assertEqual(self.repo.filter_by_crop("elma"), [self.orchard])
         self.assertEqual(self.repo.filter_by_crop("buğday"), [])
+        # Alan aralığına göre süzme çalışır
+    def test_filter_by_area_range(self):
+        self.assertEqual(self.repo.filter_by_area_range(10, 40), [self.grain, self.orchard])
+        self.assertEqual(self.repo.filter_by_area_range(100, 200), [])
+
+    # Ters verilen alan aralığı reddedilir
+    def test_area_range_rejects_reversed_limits(self):
+        with self.assertRaises(InvalidFieldDataError):
+            self.repo.filter_by_area_range(50, 10)
+
+    # Sayı olmayan veya negatif alan sınırı reddedilir
+    def test_area_range_rejects_bad_limits(self):
+        with self.assertRaises(InvalidFieldDataError):
+            self.repo.filter_by_area_range("a", 10)
+        with self.assertRaises(InvalidFieldDataError):
+            self.repo.filter_by_area_range(-1, 10)
+
+    # Alana göre artan ve azalan sıralama çalışır
+    def test_list_sorted_by_area(self):
+        self.assertEqual(self.repo.list_sorted_by_area(), [self.vegetable, self.orchard, self.grain])
+        self.assertEqual(self.repo.list_sorted_by_area(descending=True), [self.grain, self.orchard, self.vegetable])
 
 
 # Servis testleri
@@ -333,6 +354,58 @@ class TestFieldService(FieldTestCase):
     def test_total_area_by_soil_type(self):
         self.assertEqual(self.service.total_area_by_soil_type("killi"), 40.0)
         self.assertEqual(self.service.total_area_by_soil_type("yok"), 0)
+            # Boş parsel silinebilir
+    def test_remove_empty_field(self):
+        self.assertIs(self.service.remove_field("F2"), self.vegetable)
+        with self.assertRaises(FieldNotFoundError):
+            self.service.plant_crop("F2", "Domates")
+
+    # Ekili parsel silinemez ve depoda kalır
+    def test_cannot_remove_planted_field(self):
+        self.service.plant_crop("F1", "Buğday")
+        with self.assertRaises(FieldInUseError):
+            self.service.remove_field("F1")
+        self.service.update_status("F1", FieldStatus.GROWING)
+
+    # Hasattan sonra boşalan parsel silinebilir
+    def test_remove_after_harvest(self):
+        self.service.plant_crop("F1", "Buğday")
+        self.service.update_status("F1", FieldStatus.GROWING)
+        self.service.update_status("F1", FieldStatus.HARVEST_READY)
+        self.service.update_status("F1", FieldStatus.EMPTY)
+        self.assertIs(self.service.remove_field("F1"), self.grain)
+
+    # Boş parselin alanı güncellenir
+    def test_resize_empty_field(self):
+        self.service.resize_field("F1", 55)
+        self.assertEqual(self.grain.area_decare, 55.0)
+
+    # Ekili parselin alanı değiştirilemez
+    def test_cannot_resize_planted_field(self):
+        self.service.plant_crop("F1", "Buğday")
+        with self.assertRaises(FieldInUseError):
+            self.service.resize_field("F1", 55)
+        self.assertEqual(self.grain.area_decare, 40.0)
+
+    # Geçersiz yeni alan reddedilir
+    def test_resize_rejects_invalid_area(self):
+        with self.assertRaises(InvalidAreaError):
+            self.service.resize_field("F1", 0)
+
+    # Türe göre listeleme çalışır
+    def test_list_by_type(self):
+        self.assertEqual(self.service.list_by_type("grain"), [self.grain])
+        self.assertEqual(self.service.list_by_type("orchard"), [self.orchard])
+        self.assertEqual(self.service.list_by_type("yok"), [])
+
+    # En büyük parseller alana göre sıralanır
+    def test_list_largest_fields(self):
+        self.assertEqual(self.service.list_largest_fields(2), [self.grain, self.orchard])
+
+    # Geçersiz adet reddedilir
+    def test_list_largest_rejects_bad_count(self):
+        with self.assertRaises(InvalidFieldDataError):
+            self.service.list_largest_fields(0)
 
 # Sözlüğe çevirme ve sözlükten oluşturma testleri
 class TestSerialization(FieldTestCase):
@@ -458,6 +531,16 @@ class TestJsonFieldRepository(FieldTestCase):
         service.update_status("F1", FieldStatus.GROWING)
         reloaded = JsonFieldRepository(self.path)
         self.assertEqual(reloaded.find_by_id("F1").status, FieldStatus.GROWING)
+        # Servisle silme ve boyutlandırma dosyaya yazılır
+    def test_service_remove_and_resize_are_saved(self):
+        service = FieldService(JsonFieldRepository(self.path))
+        service.add_field(self.grain)
+        service.add_field(self.vegetable)
+        service.remove_field("F2")
+        service.resize_field("F1", 60)
+        reloaded = JsonFieldRepository(self.path)
+        self.assertEqual(len(reloaded), 1)
+        self.assertEqual(reloaded.find_by_id("F1").area_decare, 60.0)
 # Servis rapor testleri
 class TestFieldReports(FieldTestCase):
     # Her testten önce üç parselli bir servis hazırlanır
