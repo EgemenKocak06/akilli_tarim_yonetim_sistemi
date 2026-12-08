@@ -1,5 +1,5 @@
 from .base import FieldBase, FieldStatus
-from .exceptions import FieldInUseError,InvalidFieldDataError
+from .exceptions import FieldInUseError,InvalidFieldDataError,InvalidStatusTransitionError
 from .repository import FieldRepository
 
 
@@ -309,3 +309,16 @@ class FieldService:
         if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
             raise InvalidFieldDataError("count pozitif bir tam sayı olmalıdır")
         return self._repository.list_sorted_by_area(descending=True)[:count]
+        # Kimliğe göre parseli verir (diğer modüller parseli buradan okur)
+    def get_field(self, field_id):
+        return self._repository.find_by_id(field_id)
+
+    # Hasada hazır parseli boşaltır ve hasat edilen ürünün bilgisini verir
+    def release_field(self, field_id):
+        field = self._repository.find_by_id(field_id)
+        if field.status is not FieldStatus.HARVEST_READY:
+            raise InvalidStatusTransitionError(f"Parsel hasada hazır değil: {field_id}")
+        harvested = {"field_id": field.field_id, "crop_name": field.crop_name, "area_decare": field.area_decare, "estimated_yield_kg": field.estimate_yield_kg()}
+        field.clear()
+        self._repository.save()
+        return harvested

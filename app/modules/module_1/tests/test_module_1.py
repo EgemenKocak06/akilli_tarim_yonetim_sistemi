@@ -456,6 +456,34 @@ class TestFieldService(FieldTestCase):
     def test_list_largest_rejects_bad_count(self):
         with self.assertRaises(InvalidFieldDataError):
             self.service.list_largest_fields(0)
+        # Kimliğe göre parsel alınır
+    def test_get_field(self):
+        self.assertIs(self.service.get_field("F1"), self.grain)
+        with self.assertRaises(FieldNotFoundError):
+            self.service.get_field("YOK")
+
+    # Hasada hazır parsel boşaltılır ve hasat bilgisi döner
+    def test_release_field_returns_harvest_info(self):
+        self.service.plant_crop("F1", "Buğday")
+        self.service.update_status("F1", FieldStatus.GROWING)
+        self.service.update_status("F1", FieldStatus.HARVEST_READY)
+        info = self.service.release_field("F1")
+        expected = {"field_id": "F1", "crop_name": "Buğday", "area_decare": 40.0, "estimated_yield_kg": 14000.0}
+        self.assertEqual(info, expected)
+        self.assertEqual(self.grain.status, FieldStatus.EMPTY)
+        self.assertIsNone(self.grain.crop_name)
+
+    # Hasada hazır olmayan parsel boşaltılamaz
+    def test_release_requires_harvest_ready(self):
+        self.service.plant_crop("F1", "Buğday")
+        with self.assertRaises(InvalidStatusTransitionError):
+            self.service.release_field("F1")
+        self.assertEqual(self.grain.status, FieldStatus.PLANTED)
+
+    # Boş parsel boşaltılamaz
+    def test_release_rejects_empty_field(self):
+        with self.assertRaises(InvalidStatusTransitionError):
+            self.service.release_field("F2")
 # Statik doğrulama metodu testleri
 class TestStaticValidators(unittest.TestCase):
     # Metin doğrulayıcı kenar boşluklarını temizler
