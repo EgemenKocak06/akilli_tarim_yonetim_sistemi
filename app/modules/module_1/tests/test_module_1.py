@@ -1,8 +1,11 @@
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
+from app.modules.module_1 import demo
 from app.modules.module_1.base import FieldBase, FieldStatus
 from app.modules.module_1.exceptions import DuplicateFieldError,FieldInUseError, FieldNotFoundError, InvalidAreaError, InvalidFieldDataError, InvalidStatusTransitionError
 from app.modules.module_1.implementations import FieldService, GrainField, GreenhouseField, OrchardField, VegetableField
@@ -320,6 +323,15 @@ class TestFieldRepository(FieldTestCase):
     def test_list_sorted_by_area(self):
         self.assertEqual(self.repo.list_sorted_by_area(), [self.vegetable, self.orchard, self.grain])
         self.assertEqual(self.repo.list_sorted_by_area(descending=True), [self.grain, self.orchard, self.vegetable])
+        # Dönen liste depoyu etkilemez
+    def test_list_all_returns_copy(self):
+        listed = self.repo.list_all()
+        listed.clear()
+        self.assertEqual(len(self.repo), 3)
+
+    # Taban depo save çağrısında bir şey yapmaz
+    def test_base_save_does_nothing(self):
+        self.assertIsNone(self.repo.save())
 
 
 # Servis testleri
@@ -484,6 +496,33 @@ class TestFieldService(FieldTestCase):
     def test_release_rejects_empty_field(self):
         with self.assertRaises(InvalidStatusTransitionError):
             self.service.release_field("F2")
+        # Servis eklenen parseli geri döndürür
+    def test_add_field_returns_field(self):
+        new_field = GrainField("F8", "Yeni", 12, "kum", "Arpa", 200)
+        self.assertIs(self.service.add_field(new_field), new_field)
+
+    # Servis aynı kimlikli parseli reddeder
+    def test_add_field_rejects_duplicate(self):
+        with self.assertRaises(DuplicateFieldError):
+            self.service.add_field(GrainField("F1", "Kopya", 5, "kum", "Arpa", 100))
+
+    # Geçersiz ürün adı parselin durumunu bozmaz
+    def test_invalid_crop_keeps_field_empty(self):
+        with self.assertRaises(InvalidFieldDataError):
+            self.service.plant_crop("F1", "  ")
+        self.assertEqual(self.grain.status, FieldStatus.EMPTY)
+
+    # Hasattan sonra ekili alan sıfıra döner
+    def test_planted_area_is_zero_after_harvest(self):
+        self.service.plant_crop("F1", "Buğday")
+        self.service.update_status("F1", FieldStatus.GROWING)
+        self.service.update_status("F1", FieldStatus.HARVEST_READY)
+        self.service.release_field("F1")
+        self.assertEqual(self.service.total_planted_area(), 0)
+
+    # Hasada hazır parsel yoksa liste boştur
+    def test_list_harvest_ready_is_empty_by_default(self):
+        self.assertEqual(self.service.list_harvest_ready(), [])
 # Statik doğrulama metodu testleri
 class TestStaticValidators(unittest.TestCase):
     # Metin doğrulayıcı kenar boşluklarını temizler
@@ -670,6 +709,12 @@ class TestJsonFieldRepository(FieldTestCase):
     # Dosya yolu özelliği verilen yolu döndürür
     def test_file_path_property(self):
         self.assertEqual(JsonFieldRepository(self.path).file_path, self.path)
+        # Kayıttan her tür doğru sınıfla üretilir
+    def test_field_from_record_builds_every_type(self):
+        greenhouse = GreenhouseField("F7", "Sera 1", 5, "Tınlı", 22.5, 4000)
+        for field in (self.grain, self.vegetable, self.orchard, greenhouse):
+            built = JsonFieldRepository.field_from_record(field.to_dict())
+            self.assertIs(type(built), type(field))
 # Servis rapor testleri
 class TestFieldReports(FieldTestCase):
     # Her testten önce üç parselli bir servis hazırlanır
@@ -714,6 +759,35 @@ class TestFieldReports(FieldTestCase):
         entry = self.service.crop_report()["Buğday"]
         self.assertEqual(entry["area_decare"], 50.0)
         self.assertEqual(entry["estimated_yield_kg"], 17000.0)
+
+# Demo senaryosu testleri
+class TestDemo(unittest.TestCase):
+    # Demo örnek parselleri üç farklı türde üretir
+    def test_build_fields_gives_three_types(self):
+        types = [field.get_field_type() for field in demo.build_fields()]
+        self.assertEqual(types, ["grain", "vegetable", "orchard"])
+
+    # Demo çökmeden çalışır ve bölüm başlıklarını yazar
+    def test_run_demo_prints_all_sections(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            demo.run_demo()
+        for title in ("Parseller", "İş kuralları", "Raporlar", "JSON kaydı"):
+            self.assertIn(title, output.getvalue())
+
+    # attempt beklenen hatanın adını yazdırır
+    def test_attempt_prints_error_name(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            demo.attempt("Deneme", GrainField, "F9", "x", -1, "kum", "Arpa", 100)
+        self.assertIn("InvalidAreaError", output.getvalue())
+
+    # attempt hata olmayınca hiçbir şey yazmaz
+    def test_attempt_is_silent_on_success(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            demo.attempt("Deneme", GrainField, "F9", "x", 5, "kum", "Arpa", 100)
+        self.assertEqual(output.getvalue(), "")
 
 
 if __name__ == "__main__":
